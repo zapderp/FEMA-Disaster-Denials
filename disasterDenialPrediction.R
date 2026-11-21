@@ -1,6 +1,13 @@
+#install.packages("themis")
 library(dplyr)
 library(stringr)
 library(ggplot2)
+library(rsample)
+library(tidymodels)
+library(themis)
+library(rpart)
+library(rpart.plot)
+library(forcats) # For sorting bars by count
 
 # https://www.fema.gov/openfema-data-page/disaster-declarations-summaries-v2
 disasterSummary = read.csv("DisasterDeclarationsSummaries.csv")
@@ -40,6 +47,8 @@ summaryNoDate = disasterSummary[, !grepl("Date",names(disasterSummary))]
 
 # Should we convert the date into just a year and add as a variable?
 # Prob should do some correlation plots
+# Might need to show partial denial count plot before removing to get a sense
+# of how often that happens
 
 # Replace denials state field with abbreviation to match summary
 denialsNoDate$state = denialsNoDate$stateAbbreviation
@@ -87,6 +96,7 @@ summaryNoDateNoPartial = summaryNoDate[!(summaryNoDate$incidentId %in% denialsNo
 # Need to combine as the declarationRequestNumber for denials doesn't appear in
 # the summary
 combined = bind_rows(summaryNoDateNoPartial,denialsNoDateNoPartial)
+combined$Denied = factor(combined$Denied)
 summary(combined)
 
 # Will need to do resampling techniques due to the denied predictor class being 
@@ -146,9 +156,88 @@ ggplot(combined_squashed,aes(x=incidentType)) + geom_histogram(stat = "count") +
   labs(title = "Count of Disaster Incident Type") + xlab("Incident Type") + ylab("Count") + 
   theme(axis.text.x = element_text(angle = 45, hjust = 1))
 
+# Count of programs submitted
+
 # Have a lot more of some disaster/incident types than others. Will def have to standardize the values
 
 # To Do
 # Split data into test and training
 # Standardize the training set after so no data leakage
 # Upsample the training set due to minority positive predictor
+
+# Removing incidentId from feature list
+final_df = as.data.frame(combined_squashed) %>% select(-incidentId)
+
+# Splitting data into test and training
+set.seed(123)
+split = initial_split(final_df, prop = 0.8, strata = Denied)
+train_df = training(split)
+test_df = testing(split)
+
+## Building workflow
+
+#https://www.tidymodels.org/start/recipes/
+# Outcome is left side of ~, predictors are right side of ~. Would add "update_role" if there were ID only columns
+# Use step_dummy to convert the categorical/nominal features into numeric
+# Don't have any missing values so don't need to do step_impute
+# Need predictor to be factor for step_upsample
+
+#train_df$Denied = factor(train_df$Denied)
+
+rec = recipe(Denied ~ ., data = train_df) %>%
+  step_upsample(Denied, over_ratio = 1) %>%  # over_ratio = 1 balances classes 1:1. Can also try without upsample to see how good predictions are
+  step_novel(incidentType,state) %>%   # Have novel incidentTypes within the data (When a model encounters a category in your test or production data that was never seen during training)
+  step_dummy(all_nominal_predictors()) %>%   # Encodes the categorical variables
+  step_center(all_predictors()) %>%          # Center data (subtract mean)
+  step_scale(all_predictors())               # Scale data (divide by standard deviation)
+
+#################### Decision Tree Model ####################
+# Pick things to tune and what model to use
+dTree_spec <- decision_tree(cost_complexity = tune(), tree_depth = tune(), min_n = tune()) %>%
+  set_engine("rpart") %>%
+  set_mode("classification")
+
+# Add recipe and tuning to workflow
+dT_workflow = workflow() %>%
+  add_recipe(rec) %>%
+  add_model(dTree_spec)
+
+# Create CV folds on raw training data, splits training data into 5 folds, might have to modify as not many high performers
+dT_cv_folds = vfold_cv(train_df,v=5)
+
+# Make grid search tuning, setting tree_depth makes it more accurate but reduces readability prob overfits
+dT_grid = grid_regular(cost_complexity(),tree_depth(range = c(1,7)),min_n(),levels = 5)
+
+# Set metrics to tune on
+dT_metrics = metric_set(accuracy, roc_auc)
+
+# Tune grid
+dT_tuned_results = tune_grid(
+  object = dT_workflow,
+  resamples = dT_cv_folds,
+  grid = dT_grid,
+  control = control_grid(save_pred = TRUE),
+  metrics = dT_metrics
+)
+
+# Show grid metrics
+autoplot(dT_tuned_results)
+show_best(dT_tuned_results, metric = "roc_auc")
+dT_best_params = select_best(dT_tuned_results,metric = "roc_auc")
+# Final workflow with best params
+dT_final_wf = finalize_workflow(dT_workflow,dT_best_params)
+
+# Fit workflow to training data and predict test data
+dT_final_fit = last_fit(dT_final_wf, split = split)
+
+# Evaluating final model
+collect_metrics(dT_final_fit)
+
+# Generate predictions
+preds_tree = collect_predictions(dT_final_fit)# %>%
+#conf_mat(truth = Performance, estimate = .pred_class)
+
+tree_engine = extract_fit_engine(dT_final_fit)
+rpart.plot(tree_engine, box.palette = "auto", nn = TRUE, roundint = FALSE, fallen.leaves=FALSE)
+
+# Need to look at the correlation between the incident type and the program submitted
