@@ -218,7 +218,7 @@ test_df = testing(split)
 #train_df$Denied = factor(train_df$Denied)
 
 rec = recipe(Denied ~ ., data = train_df) %>%
-  step_upsample(Denied, over_ratio = 1) %>%  # over_ratio = 1 balances classes 1:1. Can also try without upsample to see how good predictions are
+  #step_upsample(Denied, over_ratio = 1) %>%  # over_ratio = 1 balances classes 1:1. Can also try without upsample to see how good predictions are. Update, do have 8 less false positives and overall 5 less incorrect predictions without upsampling
   step_novel(incidentType,state) %>%   # Have novel incidentTypes within the data (When a model encounters a category in your test or production data that was never seen during training)
   step_dummy(all_nominal_predictors()) %>%   # Encodes the categorical variables
   step_center(all_predictors()) %>%          # Center data (subtract mean)
@@ -236,7 +236,7 @@ dT_workflow = workflow() %>%
   add_model(dTree_spec)
 
 # Create CV folds on raw training data, splits training data into 5 folds, might have to modify as not many high performers
-dT_cv_folds = vfold_cv(train_df,v=5)
+cv_folds = vfold_cv(train_df,v=10)
 
 # Make grid search tuning, setting tree_depth makes it more accurate but reduces readability prob overfits
 dT_grid = grid_regular(cost_complexity(),tree_depth(range = c(1,7)),min_n(),levels = 5)
@@ -247,7 +247,7 @@ dT_metrics = metric_set(accuracy, roc_auc)
 # Tune grid
 dT_tuned_results = tune_grid(
   object = dT_workflow,
-  resamples = dT_cv_folds,
+  resamples = cv_folds,
   grid = dT_grid,
   control = control_grid(save_pred = TRUE),
   metrics = dT_metrics
@@ -282,3 +282,58 @@ cat("Decision Tree Confusion Matrix:", "\n") +
   print(cm_tree$table)
 
 # Need to look at the correlation between the incident type and the program submitted
+
+
+#################### Random Forest Model ####################
+
+rf_spec = rand_forest(
+  trees = tune(),
+  mtry = tune(),
+  min_n = tune()
+) %>% set_engine("ranger",importance = "permutation") %>% # Tells rand_forest to also calculate/store feature/variable importance metrics to be passed into vip() later
+  set_mode("classification") # Use regression if predicting numbers
+
+# Add recipe and tuning to workflow
+rf_workflow = workflow() %>%
+  add_recipe(rec) %>%
+  add_model(rf_spec)
+
+# Make tuning grid
+rf_grid = grid_regular(
+  trees(range = c(100,500)),
+  mtry(range = c(1,12)),
+  min_n(range = c(1,8)),
+  levels = 3
+)
+# Set metrics to tune on
+my_metrics = metric_set(accuracy, roc_auc)
+
+# Tune up
+rf_tuned = tune_grid(
+  rf_workflow,
+  resamples = cv_folds,
+  grid = rf_grid,
+  metrics = my_metrics
+)
+
+# Show grid metrics
+autoplot(rf_tuned)
+show_best(rf_tuned, metric = "roc_auc")
+best_rf = select_best(rf_tuned,metric = "roc_auc")
+
+# Finalize workflow
+final_rf_workflow = finalize_workflow(rf_workflow,best_rf)
+final_rf_fit = last_fit(final_rf_workflow,split = split)
+
+# Evaluating final model
+collect_metrics(final_rf_fit)
+
+# Generate predictions
+preds_rf = collect_predictions(final_rf_fit)
+
+cm_rf <- confusionMatrix(preds_rf$.pred_class, preds_rf$Denied)
+cat("Random Forest Confusion Matrix:", "\n")
+print(cm_rf$table)
+
+# Maybe need to consider switching out the state and just use the region due to
+# how many one-hot-encoded variables it introduces
