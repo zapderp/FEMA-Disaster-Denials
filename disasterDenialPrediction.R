@@ -1,4 +1,6 @@
 #install.packages("themis")
+#install.packages("fastDummies")
+#install.packages("heatmaply")
 library(dplyr)
 library(stringr)
 library(ggplot2)
@@ -8,6 +10,11 @@ library(themis)
 library(rpart)
 library(rpart.plot)
 library(forcats) # For sorting bars by count
+library(vip)
+library(corrplot)
+library(fastDummies)
+library(heatmaply)
+library(caret)
 
 # https://www.fema.gov/openfema-data-page/disaster-declarations-summaries-v2
 disasterSummary = read.csv("DisasterDeclarationsSummaries.csv")
@@ -124,6 +131,32 @@ combined_squashed = combined %>% group_by(incidentId, state, declarationType, in
     Denied = unique(Denied)
   )
 
+# Temporarily one-hot encode the state/declarationType/incidentType to do correlation
+combined_squashed_encoded = dummy_cols(as.data.frame(combined_squashed), select_columns = c("incidentType","state","declarationType"), remove_selected_columns = TRUE)
+combined_squashed_encoded$Denied = as.numeric(combined_squashed_encoded$Denied)
+# Cool little map you can zoom in around to see correlations
+heatmaply_cor(
+  cor(combined_squashed_encoded, use = "pairwise.complete.obs"),
+  showticklabels = c(FALSE, FALSE), # Hides clutter until you zoom/hover
+  k_col = 5,                        # Highlights 5 main variable clusters
+  k_row = 5
+)
+# Smaller map not showing one-hot-encoded variables
+tempcor = combined_squashed
+tempcor$Denied = as.numeric(tempcor$Denied)
+cormat = cor(tempcor[,sapply(tempcor,is.numeric)],use="complete.obs")
+# 2. Plot
+corrplot(
+  cormat,
+  method = "circle",      # Options: "circle", "square", "number", "color", "pie"
+  type = "upper",         # Show only upper triangle ("full", "upper", "lower")
+  order = "hclust",       # Reorder variables by hierarchical clustering
+  tl.col = "black",       # Text label color
+  tl.srt = 45,            # Rotate top labels 45 degrees
+  addCoef.col = "black",  # Display correlation numbers
+  number.cex = 0.7        # Size of correlation numbers
+)
+
 summary(combined_squashed)
 
 # See some instances where no program was requested (all zeros) and subsequently
@@ -239,5 +272,13 @@ preds_tree = collect_predictions(dT_final_fit)# %>%
 
 tree_engine = extract_fit_engine(dT_final_fit)
 rpart.plot(tree_engine, box.palette = "auto", nn = TRUE, roundint = FALSE, fallen.leaves=FALSE)
+
+# See paProgram submission is the most important variable and this was also seen in the correlation heat map
+dT_final_fit %>% extract_fit_parsnip() %>% vip() + labs(title = "Decision Tree Variable Importance")
+
+# Confusion matrix for decision tree
+cm_tree <- confusionMatrix(preds_tree$.pred_class, preds_tree$Denied, positive = "1")
+cat("Decision Tree Confusion Matrix:", "\n") +
+  print(cm_tree$table)
 
 # Need to look at the correlation between the incident type and the program submitted
