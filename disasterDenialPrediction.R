@@ -434,3 +434,44 @@ prop.table(table(combined_squashed$Denied)) * 100
 prop.table(table(train_df$Denied)) * 100
 # Testing class balance
 prop.table(table(test_df$Denied)) * 100
+
+##########
+
+# Extended visualizations
+
+# Sorting denial rate by incident type
+combined_squashed %>%
+  group_by(incidentType) %>%
+  summarise(
+    DenialRate = mean(as.numeric(as.character(Denied))) * 100,
+    Count = n()
+  ) %>%
+  ggplot(aes(x = fct_reorder(incidentType, DenialRate),
+             y = DenialRate)) +
+  geom_col(fill = "steelblue") +
+  coord_flip() +
+  labs(
+    title = "Denial Rate by Disaster Type",
+    x = "Disaster Type",
+    y = "Denial Rate (%)"
+  ) +
+  theme_minimal()
+
+# Print out the percentages and sample sizes associated
+disaster_type_rates = combined_squashed %>%
+  group_by(incidentType) %>%
+  summarise(
+    Total = n(),
+    DeniedCount = sum(.data$Denied == "1"),
+    ApprovedCount = sum(.data$Denied == "0"),
+    DenialRate = round(mean(.data$Denied == "1") * 100, 2),
+    ApprovalRate = round(mean(.data$Denied == "0") * 100, 2),
+    .groups = "drop"
+  ) %>%
+  arrange(desc(DenialRate))
+
+print(disaster_type_rates, n = Inf)
+
+# (my personal preference)
+# dev.cur()
+# dev.off()
