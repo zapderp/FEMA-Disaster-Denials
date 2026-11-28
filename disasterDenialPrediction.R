@@ -15,6 +15,7 @@ library(corrplot)
 library(fastDummies)
 library(heatmaply)
 library(caret)
+library(kknn)
 
 # https://www.fema.gov/openfema-data-page/disaster-declarations-summaries-v2
 disasterSummary = read.csv("DisasterDeclarationsSummaries.csv")
@@ -337,3 +338,99 @@ print(cm_rf$table)
 
 # Maybe need to consider switching out the state and just use the region due to
 # how many one-hot-encoded variables it introduces
+
+#################### KNN ####################
+
+# Define KNN model specifications
+# neighbors = tune() allows cross-validation to determine the best # of neighbors (K)
+# weight_func = "rectangular" gives each neighbor an equal vote
+# dist_power = 2 uses Euclidean distance to calculate distances between observations
+# set_engine("kknn") specifies the KNN implementation
+# set_mode("classification") because predicting accepted vs. denied declarations
+knn_spec = nearest_neighbor(
+  neighbors = tune(),
+  weight_func = "rectangular",
+  dist_power = 2
+) %>%
+  set_engine("kknn") %>%
+  set_mode("classification")
+
+# Add recipe and model to workflow
+knn_workflow = workflow() %>%
+  add_recipe(rec) %>%
+  add_model(knn_spec)
+
+# Make tuning grid
+# neighbors = Tests K values between 3 and 30
+# levels = Creates 10 evenly spaced values within that range
+knn_grid = grid_regular(
+  neighbors(range = c(3, 30)),
+  levels = 10
+)
+
+# Set metrics to tune on
+knn_metrics = metric_set(accuracy, roc_auc)
+
+# Tune KNN using cross-validation
+knn_tuned = tune_grid(
+  object = knn_workflow,
+  resamples = cv_folds,
+  grid = knn_grid,
+  control = control_grid(save_pred = TRUE),
+  metrics = knn_metrics
+)
+
+# Make sure the tuning ran properly
+show_best(knn_tuned, metric = "roc_auc")
+
+# Select the best k
+best_knn = select_best(knn_tuned, metric = "roc_auc")
+
+# Finalize workflow with best parameters
+final_knn_workflow = finalize_workflow(
+  knn_workflow,
+  best_knn
+)
+
+# Fit workflow to training data and predict test data
+final_knn_fit = last_fit(
+  final_knn_workflow,
+  split = split
+)
+
+# Evaluating final model
+collect_metrics(final_knn_fit)
+
+# Generate predictions
+preds_knn = collect_predictions(final_knn_fit)
+
+# Confusion matrix for KNN
+cm_knn = confusionMatrix(
+  preds_knn$.pred_class,
+  preds_knn$Denied,
+  positive = "1"
+)
+
+cat("KNN Confusion Matrix:", "\n")
+print(cm_knn$table)
+
+# KNN Evaluation Metrics
+accuracy_knn = cm_knn$overall["Accuracy"]
+sensitivity_knn = cm_knn$byClass["Sensitivity"]
+specificity_knn = cm_knn$byClass["Specificity"]
+
+cat("KNN Accuracy:", accuracy_knn, "\n")
+cat("KNN Sensitivity:", sensitivity_knn, "\n")
+cat("KNN Specificity:", specificity_knn, "\n")
+
+##########
+
+# Class Balance for report
+table(combined_squashed$Denied)
+# Class Balance as percentages
+prop.table(table(combined_squashed$Denied)) * 100
+
+# Training class balance
+prop.table(table(train_df$Denied)) * 100
+# Testing class balance
+prop.table(table(test_df$Denied)) * 100
