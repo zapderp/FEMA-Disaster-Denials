@@ -1,6 +1,8 @@
 #install.packages("themis")
 #install.packages("fastDummies")
 #install.packages("heatmaply")
+install.packages("FactoMineR")
+install.packages("factoextra")
 library(dplyr)
 library(stringr)
 library(ggplot2)
@@ -16,6 +18,8 @@ library(fastDummies)
 library(heatmaply)
 library(caret)
 library(kknn)
+library(FactoMineR)
+library(factoextra)
 
 # https://www.fema.gov/openfema-data-page/disaster-declarations-summaries-v2
 disasterSummary = read.csv("DisasterDeclarationsSummaries.csv")
@@ -117,7 +121,7 @@ summary(combined)
 # multiple emergencies. Will need to group by incidentId, state and type.
 # Actually indian reservations will also request aid too and not always follow
 # the same incidentType
-combined_squashed = combined %>% group_by(incidentId, state, declarationType, incidentType) %>%
+combined_squashed = combined %>% group_by(incidentId, state, declarationType, incidentType, tribalRequest) %>%
   summarise(
     state = unique(state),
     declarationType = unique(declarationType),
@@ -191,8 +195,19 @@ ggplot(combined_squashed,aes(x=incidentType)) + geom_histogram(stat = "count") +
   theme(axis.text.x = element_text(angle = 45, hjust = 1))
 
 # Count of programs submitted
+tempdf = combined_squashed[c("ihProgram","iaProgram","paProgram","hmProgram")]
+temptemp = tempdf %>%
+  summarise(across(everything(),sum)) %>%
+  pivot_longer(cols = everything())
 
-# Have a lot more of some disaster/incident types than others. Will def have to standardize the values
+g = ggplot(temptemp,aes(x=name,y=value,fill=name)) + 
+  geom_col() + 
+  coord_flip() + 
+  labs(title = "Count of Program Type") + xlab("Count") + ylab("Program Type") + 
+  theme(axis.text.x = element_text(angle = 45, hjust = 1))
+
+# Have a lot more of some disaster/incident types than others along with program
+# types. Will have to standardize values
 
 # To Do
 # Split data into test and training
@@ -201,6 +216,16 @@ ggplot(combined_squashed,aes(x=incidentType)) + geom_histogram(stat = "count") +
 
 # Removing incidentId from feature list
 final_df = as.data.frame(combined_squashed) %>% select(-incidentId)
+final_df$region = factor(final_df$region) # Need to convert this to factor
+
+# Quick Factor Analysis of Mixed Data (FAMD)
+res_FAMD = FAMD(final_df,graph=FALSE,ncp=100) # Factor Analysis of Mixed Data (FAMD) method that handles mixed data sets (numeric and categorical)
+var_info <- get_famd_var(res_FAMD)
+#print(var_info$cos2)    # Quality of representation
+#print(var_info$contrib) # Percentage contribution to dimensions
+get_eigenvalue(res_FAMD)
+# End up with 97 variables but FAMD would only remove 11 variables to get to 95%
+# of the variance. Not sure that's worth doing
 
 # Splitting data into test and training
 set.seed(123)
@@ -237,7 +262,7 @@ dT_workflow = workflow() %>%
   add_model(dTree_spec)
 
 # Create CV folds on raw training data, splits training data into 5 folds, might have to modify as not many high performers
-cv_folds = vfold_cv(train_df,v=10)
+cv_folds = vfold_cv(train_df,v=5)
 
 # Make grid search tuning, setting tree_depth makes it more accurate but reduces readability prob overfits
 dT_grid = grid_regular(cost_complexity(),tree_depth(range = c(1,7)),min_n(),levels = 5)
@@ -281,6 +306,15 @@ dT_final_fit %>% extract_fit_parsnip() %>% vip() + labs(title = "Decision Tree V
 cm_tree <- confusionMatrix(preds_tree$.pred_class, preds_tree$Denied, positive = "1")
 cat("Decision Tree Confusion Matrix:", "\n") +
   print(cm_tree$table)
+
+# Decision Tree Evaluation Metrics
+accuracy_dt = cm_tree$overall["Accuracy"]
+sensitivity_dt = cm_tree$byClass["Sensitivity"]
+specificity_dt = cm_tree$byClass["Specificity"]
+
+cat("Decision Tree Accuracy:", accuracy_dt, "\n")
+cat("Decision Tree Sensitivity:", sensitivity_dt, "\n")
+cat("Decision Tree Specificity:", specificity_dt, "\n")
 
 # Need to look at the correlation between the incident type and the program submitted
 
@@ -336,8 +370,18 @@ cm_rf <- confusionMatrix(preds_rf$.pred_class, preds_rf$Denied)
 cat("Random Forest Confusion Matrix:", "\n")
 print(cm_rf$table)
 
+# Random Forest Evaluation Metrics
+accuracy_rf = cm_rf$overall["Accuracy"]
+sensitivity_rf = cm_rf$byClass["Sensitivity"]
+specificity_rf = cm_rf$byClass["Specificity"]
+
+cat("Random Forest Accuracy:", accuracy_rf, "\n")
+cat("Random Forest Sensitivity:", sensitivity_rf, "\n")
+cat("Random Forest Specificity:", specificity_rf, "\n")
+
 # Maybe need to consider switching out the state and just use the region due to
 # how many one-hot-encoded variables it introduces
+# Update: Tried it and actually makes the predictions very slightly worse
 
 #################### KNN ####################
 
