@@ -41,11 +41,18 @@ summary(disasterSummary)
 colSums(is.na(disasterSummary))
 colSums(disasterSummary == "")
 summaryVars = dim(disasterSummary)
-# Again no meaningful missing values
+# Again no meaningful missing values. However the denials don't contain
+# Fire Management (FM) declaration types so will probably need to remove that
+# from the disaster Summary
 summary(disasterDenials)
 colSums(is.na(disasterDenials))
 colSums(disasterDenials == "")
 denialVars = dim(disasterDenials)
+
+# Removing Fire Management from disaster summary
+#disasterSummary = disasterSummary %>% filter(!(declarationType == "FM"))
+# Interestingly the above causes model to perform slightly worse in accuracy/
+# ROC AUC/brier score
 
 # Add predictor class to dataframes
 disasterDenials$Denied = 1
@@ -170,12 +177,14 @@ summary(combined_squashed)
 deniedCountByState = table(combined_squashed$Denied,combined_squashed$state)
 denied = as.data.frame(deniedCountByState[1,])
 accepted = as.data.frame(deniedCountByState[2,])
-dev.off()
+
 print(ggplot(denied,aes(x=rownames(denied),y=`deniedCountByState[1, ]`)) + geom_point() +
-        labs(title = "Denial Count By State") + xlab("State") + ylab("Count"))
+        labs(title = "Denial Count By State") + xlab("State") + ylab("Count") + 
+        theme(axis.text.x = element_text(angle = 45, hjust = 1)))
 
 print(ggplot(accepted,aes(x=rownames(accepted),y=`deniedCountByState[2, ]`)) + geom_point() +
-        labs(title = "Accepted Count By State") + xlab("State") + ylab("Count"))
+        labs(title = "Accepted Count By State") + xlab("State") + ylab("Count") + 
+        theme(axis.text.x = element_text(angle = 45, hjust = 1)))
 
 # Denial Count
 print(ggplot(combined_squashed,aes(x=Denied)) + geom_histogram(stat = "count") + 
@@ -225,7 +234,7 @@ var_info <- get_famd_var(res_FAMD)
 #print(var_info$cos2)    # Quality of representation
 #print(var_info$contrib) # Percentage contribution to dimensions
 get_eigenvalue(res_FAMD)
-# End up with 97 variables but FAMD would only remove 11 variables to get to 95%
+# End up with 100 variables but FAMD would only remove 15 variables to get to 95%
 # of the variance. Not sure that's worth doing
 
 # Splitting data into test and training
