@@ -1,8 +1,9 @@
 #install.packages("themis")
 #install.packages("fastDummies")
 #install.packages("heatmaply")
-install.packages("FactoMineR")
-install.packages("factoextra")
+#install.packages("FactoMineR")
+#install.packages("factoextra")
+options(device = "RStudioGD")
 library(dplyr)
 library(stringr)
 library(ggplot2)
@@ -151,7 +152,7 @@ tempcor = combined_squashed
 tempcor$Denied = as.numeric(tempcor$Denied)
 cormat = cor(tempcor[,sapply(tempcor,is.numeric)],use="complete.obs")
 # 2. Plot
-corrplot(
+print(corrplot(
   cormat,
   method = "circle",      # Options: "circle", "square", "number", "color", "pie"
   type = "upper",         # Show only upper triangle ("full", "upper", "lower")
@@ -160,7 +161,7 @@ corrplot(
   tl.srt = 45,            # Rotate top labels 45 degrees
   addCoef.col = "black",  # Display correlation numbers
   number.cex = 0.7        # Size of correlation numbers
-)
+))
 
 summary(combined_squashed)
 
@@ -169,30 +170,30 @@ summary(combined_squashed)
 deniedCountByState = table(combined_squashed$Denied,combined_squashed$state)
 denied = as.data.frame(deniedCountByState[1,])
 accepted = as.data.frame(deniedCountByState[2,])
+dev.off()
+print(ggplot(denied,aes(x=rownames(denied),y=`deniedCountByState[1, ]`)) + geom_point() +
+        labs(title = "Denial Count By State") + xlab("State") + ylab("Count"))
 
-ggplot(denied,aes(x=rownames(denied),y=`deniedCountByState[1, ]`)) + geom_point() +
-  labs(title = "Denial Count By State") + xlab("State") + ylab("Count")
-
-ggplot(accepted,aes(x=rownames(accepted),y=`deniedCountByState[2, ]`)) + geom_point() +
-  labs(title = "Accepted Count By State") + xlab("State") + ylab("Count")
+print(ggplot(accepted,aes(x=rownames(accepted),y=`deniedCountByState[2, ]`)) + geom_point() +
+        labs(title = "Accepted Count By State") + xlab("State") + ylab("Count"))
 
 # Denial Count
-ggplot(combined_squashed,aes(x=Denied)) + geom_histogram(stat = "count") + 
-  labs(title = "Denial Count") + xlab("Denied") + ylab("Count")
+print(ggplot(combined_squashed,aes(x=Denied)) + geom_histogram(stat = "count") + 
+        labs(title = "Denial Count") + xlab("Denied") + ylab("Count"))
 
 # Disaster count by state
-ggplot(combined_squashed,aes(x=state)) + geom_histogram(stat = "count") + 
-  labs(title = "Count of Disaster Submissions by State") + xlab("State") + ylab("Count") + 
-  theme(axis.text.x = element_text(angle = 45, hjust = 1))
+print(ggplot(combined_squashed,aes(x=state)) + geom_histogram(stat = "count") + 
+        labs(title = "Count of Disaster Submissions by State") + xlab("State") + ylab("Count") + 
+        theme(axis.text.x = element_text(angle = 45, hjust = 1)))
 
 # Count of disaster declaration type
-ggplot(combined_squashed,aes(x=declarationType)) + geom_histogram(stat = "count") + 
-  labs(title = "Count of Disaster Declaration Type") + xlab("Declaration Type") + ylab("Count")
+print(ggplot(combined_squashed,aes(x=declarationType)) + geom_histogram(stat = "count") + 
+        labs(title = "Count of Disaster Declaration Type") + xlab("Declaration Type") + ylab("Count"))
 
 # Count of disaster incident type
-ggplot(combined_squashed,aes(x=incidentType)) + geom_histogram(stat = "count") + 
-  labs(title = "Count of Disaster Incident Type") + xlab("Incident Type") + ylab("Count") + 
-  theme(axis.text.x = element_text(angle = 45, hjust = 1))
+print(ggplot(combined_squashed,aes(x=incidentType)) + geom_histogram(stat = "count") + 
+        labs(title = "Count of Disaster Incident Type") + xlab("Incident Type") + ylab("Count") + 
+        theme(axis.text.x = element_text(angle = 45, hjust = 1)))
 
 # Count of programs submitted
 tempdf = combined_squashed[c("ihProgram","iaProgram","paProgram","hmProgram")]
@@ -200,11 +201,11 @@ temptemp = tempdf %>%
   summarise(across(everything(),sum)) %>%
   pivot_longer(cols = everything())
 
-g = ggplot(temptemp,aes(x=name,y=value,fill=name)) + 
-  geom_col() + 
-  coord_flip() + 
-  labs(title = "Count of Program Type") + xlab("Count") + ylab("Program Type") + 
-  theme(axis.text.x = element_text(angle = 45, hjust = 1))
+print(ggplot(temptemp,aes(x=name,y=value,fill=name)) + 
+        geom_col() + 
+        coord_flip() + 
+        labs(title = "Count of Program Type") + xlab("Count") + ylab("Program Type") + 
+        theme(axis.text.x = element_text(angle = 45, hjust = 1)))
 
 # Have a lot more of some disaster/incident types than others along with program
 # types. Will have to standardize values
@@ -468,6 +469,35 @@ cat("KNN Sensitivity:", sensitivity_knn, "\n")
 cat("KNN Specificity:", specificity_knn, "\n")
 
 ##########
+
+### All Models Performance ###
+
+# Decision Tree Evaluation Metrics
+accuracy_dt = cm_tree$overall["Accuracy"]
+sensitivity_dt = cm_tree$byClass["Sensitivity"]
+specificity_dt = cm_tree$byClass["Specificity"]
+
+cat("Decision Tree Accuracy:", accuracy_dt, "\n")
+cat("Decision Tree Sensitivity:", sensitivity_dt, "\n")
+cat("Decision Tree Specificity:", specificity_dt, "\n")
+
+# Random Forest Evaluation Metrics
+accuracy_rf = cm_rf$overall["Accuracy"]
+sensitivity_rf = cm_rf$byClass["Sensitivity"]
+specificity_rf = cm_rf$byClass["Specificity"]
+
+cat("Random Forest Accuracy:", accuracy_rf, "\n")
+cat("Random Forest Sensitivity:", sensitivity_rf, "\n")
+cat("Random Forest Specificity:", specificity_rf, "\n")
+
+# KNN Evaluation Metrics
+accuracy_knn = cm_knn$overall["Accuracy"]
+sensitivity_knn = cm_knn$byClass["Sensitivity"]
+specificity_knn = cm_knn$byClass["Specificity"]
+
+cat("KNN Accuracy:", accuracy_knn, "\n")
+cat("KNN Sensitivity:", sensitivity_knn, "\n")
+cat("KNN Specificity:", specificity_knn, "\n")
 
 # Class Balance for report
 table(combined_squashed$Denied)
