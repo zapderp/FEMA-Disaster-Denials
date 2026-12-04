@@ -332,7 +332,7 @@ collect_metrics(final_rf_fit)
 # Generate predictions
 preds_rf = collect_predictions(final_rf_fit)
 
-cm_rf <- confusionMatrix(preds_rf$.pred_class, preds_rf$Denied)
+cm_rf <- confusionMatrix(preds_rf$.pred_class, preds_rf$Denied, positive = "1")
 cat("Random Forest Confusion Matrix:", "\n")
 print(cm_rf$table)
 
