@@ -154,6 +154,7 @@ heatmaply_cor(
   k_col = 5,                        # Highlights 5 main variable clusters
   k_row = 5
 )
+dev.off()
 # Smaller map not showing one-hot-encoded variables
 tempcor = combined_squashed
 tempcor$Denied = as.numeric(tempcor$Denied)
@@ -260,6 +261,9 @@ rec = recipe(Denied ~ ., data = train_df) %>%
   step_center(all_predictors()) %>%          # Center data (subtract mean)
   step_scale(all_predictors())               # Scale data (divide by standard deviation)
 
+# Create CV folds on raw training data, splits training data into 5 folds, might have to modify as not many high performers
+cv_folds = vfold_cv(train_df,v=5)
+
 #################### Decision Tree Model ####################
 # Pick things to tune and what model to use
 dTree_spec <- decision_tree(cost_complexity = tune(), tree_depth = tune(), min_n = tune()) %>%
@@ -270,9 +274,6 @@ dTree_spec <- decision_tree(cost_complexity = tune(), tree_depth = tune(), min_n
 dT_workflow = workflow() %>%
   add_recipe(rec) %>%
   add_model(dTree_spec)
-
-# Create CV folds on raw training data, splits training data into 5 folds, might have to modify as not many high performers
-cv_folds = vfold_cv(train_df,v=5)
 
 # Make grid search tuning, setting tree_depth makes it more accurate but reduces readability prob overfits
 dT_grid = grid_regular(cost_complexity(),tree_depth(range = c(1,7)),min_n(),levels = 5)
@@ -375,6 +376,10 @@ collect_metrics(final_rf_fit)
 
 # Generate predictions
 preds_rf = collect_predictions(final_rf_fit)
+
+# Variable importance for random forest. See FM type making its way into
+# importance which makes sense given all FM types were approved
+final_rf_fit %>% extract_fit_parsnip() %>% vip() + labs(title = "Random Forest Variable Importance")
 
 cm_rf <- confusionMatrix(preds_rf$.pred_class, preds_rf$Denied, positive = "1")
 cat("Random Forest Confusion Matrix:", "\n")
